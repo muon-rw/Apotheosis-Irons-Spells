@@ -1,6 +1,7 @@
 package dev.muon.irons_apothic.util;
 
 import dev.muon.irons_apothic.IronsApothic;
+import dev.muon.irons_apothic.category.LootCategories;
 import dev.muon.irons_apothic.mixin.SchoolTypeAccessor;
 import io.redspace.ironsspellbooks.IronsSpellbooks;
 import io.redspace.ironsspellbooks.api.item.UpgradeData;
@@ -12,6 +13,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import top.theillusivec4.curios.api.CuriosApi;
@@ -32,11 +34,12 @@ public record GearSchools(Set<SchoolType> schools, boolean hasGenericSpellPower,
         Set<SchoolType> schools = new HashSet<>();
         boolean hasGenericSpellPower = false;
         boolean hasSchoollessMagicAttribute = false;
+        boolean isSpellBook = LootCategories.isSpellBook(stack);
         for (Holder<Attribute> holder : collectAttributes(stack)) {
             if (!holder.isBound()) continue;
             Attribute attr = holder.value();
 
-            SchoolType school = getSchoolFromAttribute(attr);
+            SchoolType school = getSchoolFromAttribute(attr, isSpellBook);
             if (school != null) {
                 schools.add(school);
             } else if (isGenericSpellPower(attr)) {
@@ -90,23 +93,27 @@ public record GearSchools(Set<SchoolType> schools, boolean hasGenericSpellPower,
     }
 
     /**
-     * Returns null for generic spell_power and non-spell-power attributes. Falls back to a reverse registry
-     * lookup for schools whose power attribute path differs from the school path, e.g. {@code ess_requiem:blade}
-     * uses {@code ess_requiem:spellblade_spell_power}.
+     * Returns null for generic spell_power and unmatched attributes. Checks the fast {@code *_spell_power}
+     * naming convention first, then falls back to matching each registered school's power attribute directly
+     * (e.g. {@code ess_requiem:blade} using {@code ess_requiem:spellblade_spell_power}, or weapon schools
+     * using {@code ranged_weapon:damage}). {@code generic.attack_damage} only matches on spellbooks so
+     * ordinary melee weapons with schoolless magic stats are not misclassified.
      */
-    private static SchoolType getSchoolFromAttribute(Attribute attribute) {
+    private static SchoolType getSchoolFromAttribute(Attribute attribute, boolean isSpellBook) {
         ResourceLocation attrId = BuiltInRegistries.ATTRIBUTE.getKey(attribute);
         if (attrId == null) return null;
 
         String path = attrId.getPath();
-        if (!path.endsWith(SPELL_POWER_SUFFIX) || path.length() <= SPELL_POWER_SUFFIX.length()) {
-            return null;
+        if (path.endsWith(SPELL_POWER_SUFFIX) && path.length() > SPELL_POWER_SUFFIX.length()) {
+            String schoolName = path.substring(0, path.length() - SPELL_POWER_SUFFIX.length());
+            ResourceLocation schoolResource = ResourceLocation.fromNamespaceAndPath(attrId.getNamespace(), schoolName);
+            SchoolType school = SchoolRegistry.REGISTRY.get(schoolResource);
+            if (school != null) return school;
         }
 
-        String schoolName = path.substring(0, path.length() - SPELL_POWER_SUFFIX.length());
-        ResourceLocation schoolResource = ResourceLocation.fromNamespaceAndPath(attrId.getNamespace(), schoolName);
-        SchoolType school = SchoolRegistry.REGISTRY.get(schoolResource);
-        if (school != null) return school;
+        if (!isSpellBook && attribute == Attributes.ATTACK_DAMAGE.value()) {
+            return null;
+        }
 
         for (SchoolType candidate : SchoolRegistry.REGISTRY) {
             Holder<Attribute> powerHolder = ((SchoolTypeAccessor) (Object) candidate).irons_apothic$getPowerAttribute();

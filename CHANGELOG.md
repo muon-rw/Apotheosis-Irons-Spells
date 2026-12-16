@@ -1,3 +1,6 @@
+## 2.2.9
+- Properly resolve schools from their registered school attribute, rather than a name based heuristic
+
 ## 2.2.8
 - Allow skipping player animations per `spell_trigger` cast via an optional affix field `"player_animations"`. Sounds, particles and other client-side spell effects still play
 - Prevent casting movement slowdown per `spell_trigger` cast via an optional affix field `"casting_slowdown"`
